@@ -761,7 +761,7 @@ static void beena_update_rtc(void)
 	beena_rtc[2] = lt->tm_hour;
 	beena_rtc[3] = lt->tm_mday;
 	beena_rtc[4] = lt->tm_wday;
-	beena_rtc[5] = lt->tm_mon + 1;
+	beena_rtc[5] = lt->tm_mon;
 	beena_rtc[6] = lt->tm_year % 100;
 }
 
