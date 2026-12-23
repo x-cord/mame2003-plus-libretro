@@ -57,6 +57,7 @@ static UINT32 prestige_num_entries; /* number of base ROM banks */
 static UINT32 prestige_rom_mask;
 
 static UINT8 prestige_bank[7];
+static UINT8 prestige_bank_cart[2];	/* bank2/bank3 show the cartridge */
 static data8_t *prestige_bank3_base;	/* current bank3 target (0x8000-0xbfff) */
 
 static UINT8 prestige_kb_matrix;
@@ -383,14 +384,16 @@ static WRITE_HANDLER( bankswitch_w )
 			break;
 
 		case 1:
-			if (!(prestige_bank[5] & 0x01) && (prestige_bank[5] & 0x02))
+			prestige_bank_cart[0] = !(prestige_bank[5] & 0x01) && (prestige_bank[5] & 0x02);
+			if (prestige_bank_cart[0])
 				cpu_setbank(2, prestige_cart + (data & 0x1f) * PRESTIGE_ROM_BANK);
 			else
 				cpu_setbank(2, prestige_base + (data & prestige_rom_mask) * PRESTIGE_ROM_BANK);
 			break;
 
 		case 2:
-			if (!(prestige_bank[5] & 0x01) && (prestige_bank[5] & 0x04))
+			prestige_bank_cart[1] = !(prestige_bank[5] & 0x01) && (prestige_bank[5] & 0x04);
+			if (prestige_bank_cart[1])
 				prestige_bank3_base = prestige_cart + (data & 0x1f) * PRESTIGE_ROM_BANK;
 			else
 				prestige_bank3_base = prestige_base + (data & prestige_rom_mask) * PRESTIGE_ROM_BANK;
@@ -434,6 +437,25 @@ static WRITE_HANDLER( bankswitch_w )
 	}
 
 	prestige_bank[reg] = data;
+}
+
+/* Map the restored banks. Banks 2 and 3 keep the ROM that was selected when
+   their register was written, not the one register 5 selects by now. */
+static void prestige_postload(void)
+{
+	UINT8 control = prestige_bank[5];
+	UINT8 cart2 = prestige_bank_cart[0], cart3 = prestige_bank_cart[1];
+
+	prestige_bank[5] = cart2 ? 0x02 : 0;
+	bankswitch_w(1, prestige_bank[1]);
+	prestige_bank[5] = cart3 ? 0x04 : 0;
+	bankswitch_w(2, prestige_bank[2]);
+	bankswitch_w(0, prestige_bank[0]);
+	bankswitch_w(3, prestige_bank[3]);
+	bankswitch_w(4, prestige_bank[4]);
+	prestige_bank[5] = ~control;
+	bankswitch_w(5, control);
+	prestige_printer_reset();
 }
 
 /* ----------------------------------------------------------------------- */
@@ -691,6 +713,22 @@ INPUT_PORTS_END
 
 static VIDEO_START( prestige )
 {
+	prestige_ram = auto_malloc(PRESTIGE_RAM_SIZE);
+	if (!prestige_ram)
+		return 1;
+
+	state_save_register_UINT8("prestige", 0, "ram", prestige_ram, PRESTIGE_RAM_SIZE);
+	state_save_register_UINT8("prestige", 0, "bank", prestige_bank, 7);
+	state_save_register_UINT8("prestige", 0, "bank_cart", prestige_bank_cart, 2);
+	state_save_register_UINT8("prestige", 0, "kb_matrix", &prestige_kb_matrix, 1);
+	state_save_register_UINT8("prestige", 0, "irq_counter", &prestige_irq_counter, 1);
+	state_save_register_UINT16("prestige", 0, "lcd_addr1", &lcd_addr1, 1);
+	state_save_register_UINT16("prestige", 0, "lcd_addr2", &lcd_addr2, 1);
+	state_save_register_UINT8("prestige", 0, "lcd_w", &lcd_w, 1);
+	state_save_register_UINT8("prestige", 0, "lcd_h", &lcd_h, 1);
+	state_save_register_UINT8("prestige", 0, "lcd_fb_width", &lcd_fb_width, 1);
+	state_save_register_UINT8("prestige", 0, "lcd_split_pos", &lcd_split_pos, 1);
+	state_save_register_func_postload(prestige_postload);
 	return 0;
 }
 
@@ -796,7 +834,6 @@ static MACHINE_INIT( prestige )
 	prestige_sound_end_timer = timer_alloc(prestige_sound_end);
 	prestige_printer_init();
 
-	prestige_ram  = auto_malloc(PRESTIGE_RAM_SIZE);
 	prestige_base = memory_region(REGION_CPU1);
 	prestige_cart = memory_region(REGION_CPU2);
 
@@ -831,6 +868,7 @@ static MACHINE_INIT( prestige )
 	cpu_setbank(5, prestige_ram);
 
 	prestige_bank3_base = prestige_base;
+	prestige_bank_cart[0] = prestige_bank_cart[1] = 0;
 
 	for (i = 0; i < 7; i++)
 		prestige_bank[i] = 0;
