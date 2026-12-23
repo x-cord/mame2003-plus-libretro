@@ -28,6 +28,7 @@
     I/O:
         0x04-0x05  mouse
         0x10-0x11  sound transfer control/data
+        0x20-0x24  printer (see prestige_printer.h)
         0x30-0x3f  LCD controller
         0x40       keyboard matrix select
         0x41-0x42  keyboard matrix data
@@ -357,6 +358,8 @@ static WRITE_HANDLER( prestige_sound_data_w )
 	}
 }
 
+#include "prestige_printer.h"
+
 static READ_HANDLER( prestige_ram_r );
 static WRITE_HANDLER( prestige_ram_w );
 
@@ -464,6 +467,16 @@ static READ_HANDLER( kb_r )
 		data |= 0x50;
 	}
 
+	/* The PRINT key is Ctrl+P. Give it a key of its own as well, since that
+	   combination belongs to the browser or the desktop on most hosts. */
+	if (!(readinputport(16) & 0x01))
+	{
+		if (offs == 0 && !(prestige_kb_matrix & 0x20))
+			data &= ~0x02;
+		if (offs == 1 && !(prestige_kb_matrix & 0x04))
+			data &= ~0x01;
+	}
+
 	return data;
 }
 
@@ -484,6 +497,19 @@ static WRITE_HANDLER( lcdc_w )
 		case 0x0a: lcd_split_pos = data; break;
 		case 0x0d: lcd_fb_width = data; break;
 		default: break;
+	}
+}
+
+/* The firmware's screen dump reads the display addresses back. */
+static READ_HANDLER( lcdc_r )
+{
+	switch (offset & 0x0f)
+	{
+		case 0x06: return lcd_addr1 & 0xff;
+		case 0x07: return lcd_addr1 >> 8;
+		case 0x08: return lcd_addr2 & 0xff;
+		case 0x09: return lcd_addr2 >> 8;
+		default: return 0xff;
 	}
 }
 
@@ -519,6 +545,9 @@ MEMORY_END
 
 static PORT_READ_START( prestige_readport )
 	{ 0x10, 0x10, prestige_sound_r },
+	{ 0x20, 0x20, prestige_printer_data_r },
+	{ 0x21, 0x21, prestige_printer_control_r },
+	{ 0x30, 0x3f, lcdc_r },
 	{ 0x41, 0x42, kb_r },
 	{ 0x50, 0x56, bankswitch_r },
 PORT_END
@@ -526,6 +555,8 @@ PORT_END
 static PORT_WRITE_START( prestige_writeport )
 	{ 0x10, 0x10, prestige_sound_control_w },
 	{ 0x11, 0x11, prestige_sound_data_w },
+	{ 0x20, 0x20, prestige_printer_data_w },
+	{ 0x21, 0x21, prestige_printer_control_w },
 	{ 0x30, 0x3f, lcdc_w },
 	{ 0x40, 0x40, kb_w },
 	{ 0x50, 0x56, bankswitch_w },
@@ -648,6 +679,10 @@ INPUT_PORTS_START( prestige )
 	PORT_START	/* KEY.15 */
 	PORT_BIT(0xff, IP_ACTIVE_LOW, IPT_UNKNOWN)
 
+	PORT_START	/* shortcut for Ctrl+P */
+	PORT_BITX(0x01, IP_ACTIVE_LOW, IPT_KEYBOARD, "Print", KEYCODE_F8, IP_JOY_NONE)
+	PORT_BIT(0xfe, IP_ACTIVE_LOW, IPT_UNKNOWN)
+
 INPUT_PORTS_END
 
 /* ----------------------------------------------------------------------- */
@@ -759,6 +794,7 @@ static MACHINE_INIT( prestige )
 	prestige_sound_output = 0;
 	prestige_sound_request_timer = timer_alloc(prestige_sound_request);
 	prestige_sound_end_timer = timer_alloc(prestige_sound_end);
+	prestige_printer_init();
 
 	prestige_ram  = auto_malloc(PRESTIGE_RAM_SIZE);
 	prestige_base = memory_region(REGION_CPU1);
@@ -780,8 +816,8 @@ static MACHINE_INIT( prestige )
 		prestige_base[PRESTIGE_CART_ROM_PATCH + 2] = PRESTIGE_CART_ROM_LAUNCH >> 8;
 	}
 
-	/* The firmware polls some unmapped ports (e.g. 0x20) waiting for
-	   bits to be set; upstream MAME uses unmap_value_high() so those reads
+	/* The firmware polls some unmapped ports waiting for bits to be set;
+	   upstream MAME uses unmap_value_high() so those reads
 	   return 0xff. Match that behaviour. */
 	memory_set_unmap_value(0xff);
 
