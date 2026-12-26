@@ -5431,17 +5431,33 @@ static MACHINE_DRIVER_START(brew)
     MDRV_SOUND_ATTRIBUTES(SOUND_SUPPORTS_STEREO)
     MDRV_SOUND_ADD(CUSTOM,brew_smaf_interface)
 MACHINE_DRIVER_END
+/* The files of this set are read by their names, at whatever length they have,
+   so that a translated or otherwise patched application loads under the same
+   set name without new checksums here. */
+static DRIVER_INIT(brew_conan)
+{
+    static const struct { const char* name; int region; } files[] =
+    {
+        { "ink1.mod", REGION_USER1 }, { "ink1.bar", REGION_USER2 },
+        { "ink1.mif", REGION_USER3 }, { "appparam.txt", REGION_USER4 }
+    };
+    unsigned i;
+    for (i = 0; i < sizeof(files) / sizeof(files[0]); i++)
+    {
+        mame_file* file = mame_fopen(Machine->gamedrv->name, files[i].name, FILETYPE_ROM, 0);
+        UINT32 size = file ? (UINT32)mame_fsize(file) : 0;
+        if (size && !new_memory_region(files[i].region, size, 0))
+            mame_fread(file, memory_region(files[i].region), size);
+        else
+            log_cb(RETRO_LOG_ERROR, "BREW: cannot load %s\n", files[i].name);
+        if (file)
+            mame_fclose(file);
+    }
+    init_brew();
+}
 ROM_START(brew_conan)
-    ROM_REGION(73140,REGION_USER1,0)
-    ROM_LOAD("ink1.mod",0,73140,CRC(ee742a34))
-    ROM_REGION(377540,REGION_USER2,0)
-    ROM_LOAD("ink1.bar",0,377540,CRC(5d6713f5))
-    ROM_REGION(17747,REGION_USER3,0)
-    ROM_LOAD("ink1.mif",0,17747,CRC(42830ad2))
-    ROM_REGION(512,REGION_USER4,0)
-    ROM_LOAD("appparam.txt",0,512,CRC(2aacdf4b))
     ROM_REGION(BREW_RAM_SIZE,REGION_CPU1,0)
 ROM_END
-GAME(2009,brew_conan,0,brew,brew,brew,ROT0,"D3 Publisher","Detective Conan: Escape from the Mansion (BREW)")
+GAME(2009,brew_conan,0,brew,brew,brew_conan,ROT0,"D3 Publisher","Detective Conan: Escape from the Mansion (BREW)")
 
 /* clang-format on */
